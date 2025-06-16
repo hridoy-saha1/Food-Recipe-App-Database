@@ -21,7 +21,7 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    await client.connect();
+    // await client.connect();
     const recipeCollection = client.db("recipeDB").collection("recipes");
     const userCollection = client.db("recipeDB").collection("user");
 
@@ -121,7 +121,7 @@ async function run() {
       res.send(result);
     });
 
-    await client.db("admin").command({ ping: 1 });
+    // await client.db("admin").command({ ping: 1 });
     console.log("Connected to MongoDB!");
   } catch (err) {
     console.error("MongoDB connection failed:", err);
