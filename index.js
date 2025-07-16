@@ -7,7 +7,10 @@ require("dotenv").config();
 const app = express();
 const port = process.env.PORT || 3000;
 
-app.use(cors());
+app.use(cors({
+  origin: ["http://localhost:5173", "https://food-project.web.app"],
+  credentials: true
+}));  
 app.use(express.json());
 
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.1sak2hq.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
@@ -22,7 +25,6 @@ const client = new MongoClient(uri, {
 
 function verifyToken(req, res, next) {
   const authHeader = req.headers.authorization;
-
   if (!authHeader) return res.status(401).send({ message: 'Unauthorized access' });
 
   const token = authHeader.split(' ')[1];
@@ -126,7 +128,7 @@ async function run() {
       res.send(result);
     });
 
-    // ✅ Get user requests
+    // ✅ Get user requests (JWT protected)
     app.get("/my-requests", verifyToken, async (req, res) => {
       const decodedEmail = req.decoded.email;
       const email = req.query.email;
