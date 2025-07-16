@@ -1,6 +1,7 @@
 const express = require("express");
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const cors = require("cors");
+const jwt = require("jsonwebtoken");
 require("dotenv").config();
 
 const app = express();
@@ -19,30 +20,43 @@ const client = new MongoClient(uri, {
   },
 });
 
+function verifyToken(req, res, next) {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader) return res.status(401).send({ message: 'Unauthorized access' });
+
+  const token = authHeader.split(' ')[1];
+  jwt.verify(token, process.env.JWT_SECRET, (err, decoded) => {
+    if (err) return res.status(403).send({ message: 'Forbidden access' });
+    req.decoded = decoded;
+    next();
+  });
+}
+
 async function run() {
   try {
     const recipeCollection = client.db("FoodDB").collection("Food");
-    // const userCollection = client.db("recipeDB").collection("user");
     const requestCollection = client.db("FoodDB").collection("requests");
 
-    // ✅ Get all foods
+    // ✅ JWT token generation route
+    app.post('/jwt', (req, res) => {
+      const user = req.body;
+      const token = jwt.sign(user, process.env.JWT_SECRET, {
+        expiresIn: '2h'
+      });
+      res.send({ token });
+    });
+
+    // ✅ Get all food (public)
     app.get("/Food", async (req, res) => {
       const result = await recipeCollection.find().toArray();
       res.send(result);
     });
 
-    // ✅ Get top food sorted by quantity
+    // ✅ Top food
     app.get("/top-Food", async (req, res) => {
-      try {
-        const topFood = await recipeCollection
-          .find({ status: "available" }) // Optional: only available
-          .sort({ quantity: -1 })
-          .limit(6)
-          .toArray();
-        res.send(topFood);
-      } catch (err) {
-        res.status(500).send({ error: "Failed to fetch top Food" });
-      }
+      const topFood = await recipeCollection.find({ status: "available" }).sort({ quantity: -1 }).limit(6).toArray();
+      res.send(topFood);
     });
 
     // ✅ Get food by ID
@@ -52,20 +66,16 @@ async function run() {
       res.send(result);
     });
 
-    // ✅ Create new food
-    app.post("/Food", async (req, res) => {
+    // ✅ Add new food (requires JWT)
+    app.post("/Food", verifyToken, async (req, res) => {
       const newFood = req.body;
-      if (!newFood.userEmail) {
-        return res.status(400).send({ message: "userEmail is required" });
-      }
-
-      newFood.status = "available"; // default status
+      newFood.status = "available";
       const result = await recipeCollection.insertOne(newFood);
       res.send(result);
     });
 
-    // ✅ Update food (general)
-    app.put("/Food/:id", async (req, res) => {
+    // ✅ Update food (requires JWT)
+    app.put("/Food/:id", verifyToken, async (req, res) => {
       const id = req.params.id;
       const updatedData = req.body;
       delete updatedData._id;
@@ -74,16 +84,11 @@ async function run() {
         { _id: new ObjectId(id) },
         { $set: updatedData }
       );
-
-      if (result.matchedCount === 0) {
-        return res.status(404).send({ message: "Recipe not found" });
-      }
-
       res.send(result);
     });
 
-    // ✅ Update food status to "requested"
-    app.patch("/Food/:id", async (req, res) => {
+    // ✅ Update status
+    app.patch("/Food/:id", verifyToken, async (req, res) => {
       const id = req.params.id;
       const updatedStatus = req.body.status;
 
@@ -94,42 +99,43 @@ async function run() {
       res.send(result);
     });
 
-    // ✅ Delete a food
-    app.delete("/Food/:id", async (req, res) => {
+    // ✅ Delete food (requires JWT)
+    app.delete("/Food/:id", verifyToken, async (req, res) => {
       const id = req.params.id;
       const result = await recipeCollection.deleteOne({ _id: new ObjectId(id) });
       res.send(result);
     });
 
-    // ✅ Get foods by user
-    app.get("/my-Food", async (req, res) => {
+    // ✅ Get foods by logged-in user (JWT protected)
+    app.get("/my-Food", verifyToken, async (req, res) => {
+      const decodedEmail = req.decoded.email;
       const email = req.query.email;
-      if (!email) return res.status(400).send({ message: "Email is required" });
+
+      if (decodedEmail !== email) {
+        return res.status(403).send({ message: "Forbidden access" });
+      }
 
       const result = await recipeCollection.find({ userEmail: email }).toArray();
       res.send(result);
     });
 
-    // ✅ Submit a request (new)
-    app.post("/requests", async (req, res) => {
+    // ✅ Submit food request
+    app.post("/requests", verifyToken, async (req, res) => {
       const request = req.body;
       const result = await requestCollection.insertOne(request);
       res.send(result);
     });
 
-    // ✅ Get requested recipes by user
-    app.get("/my-requests", async (req, res) => {
+    // ✅ Get user requests
+    app.get("/my-requests", verifyToken, async (req, res) => {
+      const decodedEmail = req.decoded.email;
       const email = req.query.email;
-      if (!email) return res.status(400).send({ message: "Email is required" });
+
+      if (decodedEmail !== email) {
+        return res.status(403).send({ message: "Forbidden access" });
+      }
 
       const result = await requestCollection.find({ userEmail: email }).toArray();
-      res.send(result);
-    });
-
-    // ✅ Add user info
-    app.post("/user", async (req, res) => {
-      const newUser = req.body;
-      const result = await userCollection.insertOne(newUser);
       res.send(result);
     });
 
